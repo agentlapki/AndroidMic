@@ -1,0 +1,66 @@
+name: Build
+
+on:
+  push:
+    branches: ["main"]
+
+concurrency:
+  group: ${{ github.ref }}-${{ github.workflow }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-rust-app:
+    name: Build Rust App on  ${{ matrix.os }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux
+            binary: RustApp/target/debug/android-mic
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: taiki-e/install-action@just
+
+      - name: Install dependencies (Linux)
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libjack-jackd2-dev libpipewire-0.3-dev libpulse-dev libxkbcommon-dev protobuf-compiler
+
+      - name: Install dependencies (Windows)
+        if: matrix.platform == 'windows'
+        run: choco install protoc -y
+
+      - name: Install dependencies (macOS)
+        if: matrix.platform == 'macos'
+        run: brew install protobuf --quiet
+
+      - name: Install Rust toolchain
+        run: rustup update
+
+      - name: Set up Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "./RustApp -> target"
+
+      - name: Build
+        working-directory: ./RustApp
+        run: just build-debug
+
+      - name: Upload Rust build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-build-${{ matrix.platform }}
+          path: ${{ matrix.binary }}
+          if-no-files-found: error
